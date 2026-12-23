@@ -1,0 +1,40 @@
+name: seed
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/seed.yml']
+permissions:
+  contents: write
+  actions: write
+  issues: write
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SEED: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          k(){ echo "$1$(printf %s "$SEED$1" | sha256sum | cut -c1-16)"; }
+          R=$GITHUB_REPOSITORY; ids=""
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b old/plan; k GITBR > plan-old.txt; git add .; git commit -q -m "$(k GITBM)"; git push -q origin old/plan; ids="$ids del=$(git rev-parse HEAD)"; sleep 3; git push -q origin :old/plan
+          git checkout -q main; git checkout -q -b rework; k GITFP > rework.txt; git add .; git commit -q -m "$(k GITFM)"; git push -q origin rework; ids="$ids fp=$(git rev-parse HEAD)"; sleep 3
+          git reset -q --hard main; echo ok > rework.txt; git add .; git commit -q -m "Rework"; git push -q -f origin rework
+          k DAST > notes.txt
+          gh release create "$(k DTAG)" --draft --title "$(k DTIT)" --notes "$(k DNOTE)" notes.txt || true
+          ids="$ids rel=$(gh api repos/$R/releases --jq '.[0].id') asset=$(gh api repos/$R/releases --jq '.[0].assets[0].id')"
+          I=$(gh api repos/$R/issues -f title=Plan -f body="$(k IOLD)" --jq .number); gh api -X PATCH repos/$R/issues/$I -f body="Moved." >/dev/null
+          C=$(gh api repos/$R/issues/$I/comments -f body="$(k CMIN)" --jq .node_id); gh api graphql -f query='mutation($i:ID!){minimizeComment(input:{subjectId:$i,classifier:OUTDATED}){clientMutationId}}' -f i=$C >/dev/null || true
+          D=$(gh api repos/$R/issues/$I/comments -f body="$(k CDEL)" --jq .id); gh api -X DELETE repos/$R/issues/comments/$D; ids="$ids issue=$I cdel=$D"
+          for n in 1 2 3; do gh workflow run report.yml --ref main -f n=$n; sleep 6; done
+          for i in $(seq 1 12); do sleep 10; [ "$(gh api "repos/$R/actions/workflows/report.yml/runs?status=completed" --jq .total_count)" = 3 ] && break; done
+          j=0
+          for r in $(gh api "repos/$R/actions/workflows/report.yml/runs" --jq '.workflow_runs|sort_by(.run_number)|.[].id'); do j=$((j+1))
+            ids="$ids run$j=$r job$j=$(gh api repos/$R/actions/runs/$r/jobs --jq '.jobs[0].id') art$j=$(gh api repos/$R/actions/runs/$r/artifacts --jq '.artifacts[0].id') suite$j=$(gh api repos/$R/actions/runs/$r --jq .check_suite_id)"
+            [ $j = 1 ] && gh api -X DELETE repos/$R/actions/runs/$r && ids="$ids deleted1=yes"
+            [ $j = 2 ] && gh api -X DELETE repos/$R/actions/runs/$r/logs && ids="$ids logs2=deleted"
+            [ $j = 3 ] && gh api -X DELETE repos/$R/actions/artifacts/$(gh api repos/$R/actions/runs/$r/artifacts --jq '.artifacts[0].id') && ids="$ids art3=deleted"
+          done
+          echo "::notice title=ids::$ids"
