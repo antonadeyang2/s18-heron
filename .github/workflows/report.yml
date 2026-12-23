@@ -1,0 +1,30 @@
+name: report
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: stage
+      url: ${{ steps.a.outputs.url }}
+    steps:
+      - id: a
+        env:
+          N: ${{ inputs.n }}
+          SEED: ${{ github.event.repository.name }}
+        run: |
+          k(){ echo "$1$(printf %s "$SEED$1" | sha256sum | cut -c1-16)"; }
+          echo "log line $(k LOG$N)"
+          echo "::notice title=report::$(k ANN$N)"
+          echo "summary $(k SUM$N)" >> $GITHUB_STEP_SUMMARY
+          k ART$N > plan.txt
+          echo "url=https://example.com/$(k URL$N)" >> $GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan-${{ inputs.n }}
+          path: plan.txt
